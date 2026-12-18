@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Check, Info, X, CurrencyDollar, Headphones, Database, ShieldCheck, Lightning, CaretLeft, CaretDown, SlidersHorizontal, ArrowLeft, MagnifyingGlass } from '@phosphor-icons/react';
+import { Check, Info, X, CurrencyDollar, Headphones, Database, ShieldCheck, Lightning, CaretLeft, CaretDown, SlidersHorizontal, ArrowLeft, MagnifyingGlass, PushPin } from '@phosphor-icons/react';
 import { pdf, PDFViewer } from '@react-pdf/renderer';
 import { cn } from '../../lib/utils';
 import { useIsMobile } from '../../hooks/use-mobile';
@@ -38,6 +38,11 @@ const SELECTED_OPTION_CLASSES = 'border-primary bg-accent text-foreground shadow
 // near its old 620px. Row labels wrap rather than widen the column.
 const ATTR_COL_W = 224;
 const PLAN_COL_W = 144;
+// .pt-cmp values (convert-lps kameleoon-alternative / features-api / jtbd-template), verbatim.
+const CMP_HAIRLINE = '1px solid var(--color-ink-200)';
+const CMP_GROUP_LINE = '1px solid var(--color-ink-300)'; // vendor boundaries + the end of the Convert block
+const CMP_HEAD_LABEL: React.CSSProperties = { fontSize: '12px', fontWeight: 600, letterSpacing: '0.08em', textTransform: 'uppercase' };
+const PIN_EDGE_SHADOW = '2px 0 4px rgba(15,23,42,0.06)';
 const DIMENSIONS: {
   id: ComparisonDimension;
   label: string;
@@ -712,9 +717,9 @@ const COMPARISON_DATA: ComparisonDataPoint[] = [
     'convert-pro': '30',
     'convert-enterprise': 'Unlimited',
     'opt-single': 'Limit not specified',
-    'vwo-growth': '1',
-    'vwo-pro': '3',
-    'vwo-enterprise': '5',
+    'vwo-growth': 'Unlimited',
+    'vwo-pro': 'Unlimited',
+    'vwo-enterprise': 'Unlimited',
     'kam-standard': '1 project',
     'kam-enterprise': 'Unlimited',
     'dy-single': 'Not specified',
@@ -3537,6 +3542,16 @@ const InlineTooltip = ({
       </div>, document.body)}
     </span>;
 };
+// Value key (table footer). The terms are the sheet's own values; what each one means needs copy
+// from Victoria / Trina. Only terms that occur in the data are listed.
+const VALUE_KEY = [
+  { term: 'Unknown', meaning: '[COPY NEEDED: what "Unknown" means]' },
+  { term: 'Not specified', meaning: '[COPY NEEDED: what "Not specified" means]' },
+  { term: 'Not publicly listed', meaning: '[COPY NEEDED: what "Not publicly listed" means]' },
+  { term: 'Not publicly stated', meaning: '[COPY NEEDED: what "Not publicly stated" means]' },
+  { term: 'Not disclosed', meaning: '[COPY NEEDED: what "Not disclosed" means]' },
+  { term: 'Not available', meaning: '[COPY NEEDED: what "Not available" means]' }
+].filter(k => COMPARISON_DATA.some(d => Object.values(d.values).some(v => parseValueTooltip(v).primaryValue === k.term)));
 const ValueCell = ({
   value,
   isConvertCol = false
@@ -4023,7 +4038,8 @@ export const ConvertComparisonFramework = () => {
   const [showTable, setShowTable] = useState<boolean>(false);
   const [selectedDimensions, setSelectedDimensions] = useState<ComparisonDimension[]>([]);
   const [selectedCompetitors, setSelectedCompetitors] = useState<string[]>([]);
-  const [sidebarOpen, setSidebarOpen] = useState<boolean>(true);
+  // The filter sidebar takes 280px. Below 1200px it starts closed so competitor columns get the room.
+  const [sidebarOpen, setSidebarOpen] = useState<boolean>(() => typeof window === 'undefined' || window.innerWidth >= 1200);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const toggleDimension = (dim: ComparisonDimension) => setSelectedDimensions(prev => prev.includes(dim) ? prev.filter(d => d !== dim) : [...prev, dim]);
   const toggleCompetitor = (id: string) => setSelectedCompetitors(prev => prev.includes(id) ? prev.filter(c => c !== id) : [...prev, id]);
@@ -4039,6 +4055,52 @@ export const ConvertComparisonFramework = () => {
     const comp = COMPETITORS.find(c => c.id === compId);
     return acc + (comp?.plans.length || 0);
   }, 0);
+  // Dimension tabs (null = first selected dimension).
+  const [activeTabRaw, setActiveTab] = useState<ComparisonDimension | 'all' | null>(null);
+  const tabDims = DIMENSIONS.filter(d => selectedDimensions.includes(d.id));
+  const activeTab: ComparisonDimension | 'all' = activeTabRaw === 'all' || (activeTabRaw && selectedDimensions.includes(activeTabRaw)) ? activeTabRaw : (tabDims[0]?.id ?? 'all');
+  const tableRows = useMemo(() => filteredAttributes.filter(attr => activeTab === 'all' || attr.dimension === activeTab), [filteredAttributes, activeTab]);
+  // Desktop table viewport: its width decides whether the Convert columns can stay pinned, and its
+  // scroll position drives the edge fades that show there is more table to the right / below.
+  const tableScrollRef = React.useRef<HTMLDivElement | null>(null);
+  const tableResizeObs = React.useRef<ResizeObserver | null>(null);
+  const [tableViewportW, setTableViewportW] = useState(0);
+  const [scrollCues, setScrollCues] = useState({ right: false, bottom: false, barX: 0, barY: 0 });
+  const updateScrollCues = React.useCallback(() => {
+    const el = tableScrollRef.current;
+    if (!el) return;
+    setTableViewportW(el.clientWidth);
+    const right = el.scrollWidth - el.scrollLeft - el.clientWidth > 4;
+    const bottom = el.scrollHeight - el.scrollTop - el.clientHeight > 4;
+    const barX = el.offsetHeight - el.clientHeight;
+    const barY = el.offsetWidth - el.clientWidth;
+    setScrollCues(prev => prev.right === right && prev.bottom === bottom && prev.barX === barX && prev.barY === barY ? prev : { right, bottom, barX, barY });
+  }, []);
+  // Callback ref: the table mounts only after the setup screen's exit animation, so an effect keyed
+  // on showTable runs too early and never sees it. Measure as soon as the element attaches.
+  const setTableScrollEl = React.useCallback((el: HTMLDivElement | null) => {
+    tableResizeObs.current?.disconnect();
+    tableScrollRef.current = el;
+    if (!el) return;
+    tableResizeObs.current = new ResizeObserver(updateScrollCues);
+    tableResizeObs.current.observe(el);
+    updateScrollCues();
+  }, [updateScrollCues]);
+  // Content changes (rows, columns) change the scroll extent without resizing the viewport.
+  useEffect(() => {
+    updateScrollCues();
+  }, [totalCompetitorColumns, tableRows.length, updateScrollCues]);
+  // Convert plan pins. Automatic until the reader clicks a pin: all 3 pinned while two competitor
+  // columns still fit beside them, none below that (the pinned block used to cover the whole
+  // viewport and competitors scrolled underneath it, out of sight). Pins never exceed the room
+  // left after one competitor column, so a competitor is always visible.
+  const [pinnedOverride, setPinnedOverride] = useState<string[] | null>(null);
+  const maxPins = Math.min(3, Math.max(0, Math.floor((tableViewportW - ATTR_COL_W - PLAN_COL_W) / PLAN_COL_W)));
+  const autoPinned = tableViewportW >= ATTR_COL_W + 5 * PLAN_COL_W ? CONVERT_PLANS.map(p => p.id) : [];
+  const pinnedConvert = CONVERT_PLANS.map(p => p.id).filter(id => (pinnedOverride ?? autoPinned).includes(id)).slice(0, maxPins);
+  const togglePin = (id: string) => setPinnedOverride(pinnedConvert.includes(id) ? pinnedConvert.filter(p => p !== id) : [...pinnedConvert, id]);
+  const pinLeft = (id: string) => `${ATTR_COL_W + pinnedConvert.indexOf(id) * PLAN_COL_W}px`;
+  const lastPinned = pinnedConvert[pinnedConvert.length - 1];
   const buildPdfData = async () => {
     const logoPng = await svgToPng('/logo.svg', 220, 48)
     const today = new Date().toISOString().split('T')[0]
@@ -4115,7 +4177,9 @@ export const ConvertComparisonFramework = () => {
       <div className="h-full">
         <main className="min-h-screen overflow-hidden" style={{
         fontFamily: 'Geist, ui-sans-serif, system-ui, sans-serif',
-        backgroundImage: 'url(/newbgHome.webp)',
+        // Codex (gpt-6-astra) background, Dec 2026 (previous: /newbgHome.webp), under a 50% cream layer:
+        // 0% and 40% were too busy; at 55% the setup cards' glass disappears.
+        backgroundImage: 'linear-gradient(rgba(250,250,247,0.5), rgba(250,250,247,0.5)), url(/bg-comparison-glass.webp)',
         backgroundSize: 'cover',
         backgroundPosition: 'center center',
         backgroundRepeat: 'no-repeat',
@@ -4134,7 +4198,7 @@ export const ConvertComparisonFramework = () => {
             y: -10
           }} className="p-8 md:p-16" style={{
             fontFamily: 'Geist, ui-sans-serif, system-ui, sans-serif',
-            background: 'rgba(255,255,255,0.5)',
+            // No white veil: the background colour has to reach the glass cards.
             backdropFilter: 'blur(0px)',
             minHeight: '100vh'
           }}>
@@ -4193,37 +4257,55 @@ export const ConvertComparisonFramework = () => {
                       }} className="hover:underline">Deselect all</button>
                         </div>
                       </div>
-                      <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+                      {/* Same grid, padding and check as the Dimensions cards below; only the colour differs
+                          (blue = alternatives, violet = dimensions, as in the filter sidebar). */}
+                      <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-3">
                         {COMPETITORS.map(comp => <button key={comp.id} onClick={() => toggleCompetitor(comp.id)} style={{
                       display: 'flex',
                       flexDirection: 'column',
                       alignItems: 'center',
                       justifyContent: 'center',
                       gap: '6px',
-                      padding: '16px 12px',
+                      padding: '20px 12px',
                       borderRadius: '12px',
                       border: selectedCompetitors.includes(comp.id) ? '1.5px solid rgba(0,102,255,0.4)' : '1px solid var(--color-ink-400)',
-                      background: selectedCompetitors.includes(comp.id) ? 'var(--color-blue-50)' : 'rgba(255,255,255,0.93)',
+                      background: selectedCompetitors.includes(comp.id) ? 'var(--color-blue-50)' : 'rgba(255,255,255,0.72)',
+                      // Unselected = the navbar's glass (rgba .72 + blur 16 saturate 180, shipped on every LP); selected = solid tint.
+                      backdropFilter: 'blur(16px) saturate(180%)',
+                      WebkitBackdropFilter: 'blur(16px) saturate(180%)',
                       cursor: 'pointer',
                       fontFamily: 'Geist, ui-sans-serif, system-ui, sans-serif',
                       fontSize: '15px',
                       fontWeight: 500,
                       color: selectedCompetitors.includes(comp.id) ? 'var(--color-blue-700)' : 'var(--color-ink-900)',
                       transition: 'all 0.15s',
-                      minHeight: '96px',
+                      minHeight: '112px',
                       position: 'relative',
                     }} onMouseEnter={e => {
                       const el = e.currentTarget as HTMLButtonElement;
-                      if (!selectedCompetitors.includes(comp.id)) el.style.background = 'rgba(255,255,255,0.99)';
+                      if (!selectedCompetitors.includes(comp.id)) el.style.background = 'rgba(255,255,255,0.9)';
                       el.style.transform = 'translateY(-2px)';
                       el.style.boxShadow = '0 6px 18px rgba(0,0,0,0.09)';
                     }} onMouseLeave={e => {
                       const el = e.currentTarget as HTMLButtonElement;
-                      if (!selectedCompetitors.includes(comp.id)) el.style.background = 'rgba(255,255,255,0.93)';
+                      if (!selectedCompetitors.includes(comp.id)) el.style.background = 'rgba(255,255,255,0.72)';
                       el.style.transform = '';
                       el.style.boxShadow = '';
                     }}>
-                            {selectedCompetitors.includes(comp.id) && <Check className="w-4 h-4" style={{ color: 'var(--color-blue-600)', position: 'absolute', top: '10px', left: '50%', transform: 'translateX(-50%)' }} />}
+                            {selectedCompetitors.includes(comp.id) && <div style={{
+                        position: 'absolute',
+                        top: '8px',
+                        right: '8px',
+                        width: '14px',
+                        height: '14px',
+                        borderRadius: '4px',
+                        background: 'var(--color-blue-600)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}>
+                                <Check className="w-2.5 h-2.5" style={{ color: '#ffffff' }} />
+                              </div>}
                             <span style={{ textAlign: 'center' }}><CompetitorName comp={comp} noteSize="12px" /></span>
                           </button>)}
                       </div>
@@ -4263,7 +4345,7 @@ export const ConvertComparisonFramework = () => {
                       }} className="hover:underline">Deselect all</button>
                         </div>
                       </div>
-                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+                      <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-3">
                         {DIMENSIONS.map(dim => <button key={dim.id} onClick={() => toggleDimension(dim.id)} style={{
                       display: 'flex',
                       flexDirection: 'column',
@@ -4273,7 +4355,10 @@ export const ConvertComparisonFramework = () => {
                       padding: '20px 12px',
                       borderRadius: '12px',
                       border: selectedDimensions.includes(dim.id) ? '1.5px solid rgba(109,40,217,0.5)' : '1px solid var(--color-ink-400)',
-                      background: selectedDimensions.includes(dim.id) ? 'var(--color-violet-100)' : 'rgba(255,255,255,0.93)',
+                      background: selectedDimensions.includes(dim.id) ? 'var(--color-violet-100)' : 'rgba(255,255,255,0.72)',
+                      // Unselected = the navbar's glass (rgba .72 + blur 16 saturate 180, shipped on every LP); selected = solid tint.
+                      backdropFilter: 'blur(16px) saturate(180%)',
+                      WebkitBackdropFilter: 'blur(16px) saturate(180%)',
                       cursor: 'pointer',
                       fontFamily: 'Geist, ui-sans-serif, system-ui, sans-serif',
                       fontSize: '15px',
@@ -4281,15 +4366,15 @@ export const ConvertComparisonFramework = () => {
                       color: selectedDimensions.includes(dim.id) ? 'var(--color-violet-700)' : 'var(--color-ink-900)',
                       transition: 'all 0.15s',
                       position: 'relative',
-                      minHeight: '96px',
+                      minHeight: '112px',
                     }} onMouseEnter={e => {
                       const el = e.currentTarget as HTMLButtonElement;
-                      if (!selectedDimensions.includes(dim.id)) el.style.background = 'rgba(255,255,255,0.99)';
+                      if (!selectedDimensions.includes(dim.id)) el.style.background = 'rgba(255,255,255,0.9)';
                       el.style.transform = 'translateY(-2px)';
                       el.style.boxShadow = '0 6px 18px rgba(0,0,0,0.09)';
                     }} onMouseLeave={e => {
                       const el = e.currentTarget as HTMLButtonElement;
-                      if (!selectedDimensions.includes(dim.id)) el.style.background = 'rgba(255,255,255,0.93)';
+                      if (!selectedDimensions.includes(dim.id)) el.style.background = 'rgba(255,255,255,0.72)';
                       el.style.transform = '';
                       el.style.boxShadow = '';
                     }}>
@@ -4363,7 +4448,7 @@ export const ConvertComparisonFramework = () => {
             opacity: 1
           }} className="flex items-center justify-center h-screen p-4" style={{
             fontFamily: 'Geist, ui-sans-serif, system-ui, sans-serif'
-          }}><div className="flex w-full h-full rounded-xl overflow-hidden shadow-lg border border-ink-300" style={{ maxHeight: 'calc(100vh - 32px)' }}>
+          }}><div className="flex w-full h-full rounded-xl overflow-hidden border border-ink-200" style={{ maxHeight: 'calc(100vh - 32px)', boxShadow: '0 1px 0 rgba(15,23,42,0.02), 0 12px 32px -16px rgba(76,29,149,0.10)' }}>
                 {/* ── MOBILE VIEW ── */}
                 {isMobile && <div className="flex-1 flex flex-col overflow-hidden" style={{
               fontFamily: 'Geist, ui-sans-serif, system-ui, sans-serif'
@@ -4535,7 +4620,7 @@ export const ConvertComparisonFramework = () => {
                           <div className="text-[12px] text-ink-600 font-semibold uppercase tracking-wide" style={{
                     fontFamily: 'Geist, ui-sans-serif, system-ui, sans-serif'
                   }}>
-                            <span className="text-foreground">{filteredAttributes.length}</span>
+                            <span className="text-foreground">{tableRows.length}</span>
                             <span> attributes • </span>
                             <span className="text-foreground">{3 + totalCompetitorColumns}</span>
                             <span> columns</span>
@@ -4550,129 +4635,126 @@ export const ConvertComparisonFramework = () => {
                           </div>
                         </div>
                       </div>
-                      {/* Table scroll container */}
-                      <div className="flex-1 overflow-auto relative">
-                        <table className="border-collapse text-[14px]" style={{
+                      {/* Toolbar — dimension tabs, the shipped .pt-ptabs pill tabs
+                          (kameleoon-alternative head-to-head). Placement: a bar above the table, not centred. */}
+                      <div className="cmp-toolbar">
+                        <div className="pt-ptabs" role="tablist" aria-label="Dimensions">
+                          {[{ id: 'all' as const, label: 'All' }, ...tabDims.map(d => ({ id: d.id, label: d.label }))].map(t => <button key={t.id} type="button" role="tab" aria-selected={activeTab === t.id} className={cn('pt-ptab', activeTab === t.id && 'is-active')} onClick={() => {
+                      setActiveTab(t.id);
+                      tableScrollRef.current?.scrollTo({ top: 0 });
+                    }}>{t.label}</button>)}
+                        </div>
+                      </div>
+                      {/* Table — .pt-cmp skin (kameleoon-alternative head-to-head): cream head row, violet Convert
+                          columns, ink-200 hairlines, no zebra. Edge fades = its .is-scroll::after cue. */}
+                      <div className="flex-1 relative" style={{ minHeight: 0 }}>
+                      <div ref={setTableScrollEl} onScroll={updateScrollCues} className="absolute inset-0 overflow-auto" style={{ backgroundColor: 'var(--color-ink-100)' }}>
+                        <table className="cmp-table" style={{
                     tableLayout: 'fixed',
+                    borderCollapse: 'separate',
+                    borderSpacing: 0,
+                    fontSize: '14px',
                     width: `${ATTR_COL_W + 3 * PLAN_COL_W + totalCompetitorColumns * PLAN_COL_W}px`,
                     fontFamily: 'Geist, ui-sans-serif, system-ui, sans-serif'
                   }}>
                           <thead>
                             <tr>
-                              <th className="sticky top-0 left-0 z-[70] px-3 py-2 text-left border-b border-r border-ink-300" style={{
+                              <th className="sticky top-0 left-0 z-[70] px-3 py-2 text-left" style={{
                           width: ATTR_COL_W,
                           minWidth: ATTR_COL_W,
                           maxWidth: ATTR_COL_W,
-                          boxShadow: '2px 0 4px rgba(0,0,0,0.06)',
-                          backgroundClip: 'padding-box',
-                          backgroundColor: '#ffffff',
-                          isolation: 'isolate'
+                          backgroundColor: 'var(--color-cream)',
+                          borderBottom: CMP_HAIRLINE,
+                          borderRight: CMP_HAIRLINE,
+                          boxShadow: PIN_EDGE_SHADOW,
+                          verticalAlign: 'bottom'
                         }}>
-                                <span style={{
-                            fontSize: '12px',
-                            fontWeight: 600,
-                            color: 'var(--color-ink-600)',
-                            textTransform: 'uppercase',
-                            letterSpacing: '0.1em',
-                            fontFamily: 'Geist, ui-sans-serif, system-ui, sans-serif'
-                          }}>Attribute</span>
+                                <span style={{ ...CMP_HEAD_LABEL, color: 'var(--color-ink-600)' }}>Attribute</span>
                               </th>
-                              {CONVERT_PLANS.map((plan, idx) => <th key={plan.id} className={cn('sticky top-0 p-2 text-center border-b z-[65]', idx < 2 ? 'border-r border-blue-100' : 'border-r border-ink-300')} style={{
+                              {CONVERT_PLANS.map((plan, idx) => {
+                          const isPinned = pinnedConvert.includes(plan.id);
+                          const noRoom = !isPinned && pinnedConvert.length >= maxPins;
+                          return <th key={plan.id} className={cn('sticky top-0 p-2 text-center', isPinned ? 'z-[65]' : 'z-[60]')} style={{
                           width: PLAN_COL_W,
                           minWidth: PLAN_COL_W,
                           maxWidth: PLAN_COL_W,
-                          left: `${ATTR_COL_W + idx * PLAN_COL_W}px`,
-                          backgroundClip: 'padding-box',
-                          backgroundColor: 'var(--color-blue-50)',
-                          verticalAlign: 'bottom',
-                          isolation: 'isolate',
-                          boxShadow: idx === 2 ? '2px 0 4px rgba(0,0,0,0.06)' : undefined
+                          left: isPinned ? pinLeft(plan.id) : undefined,
+                          backgroundColor: 'var(--color-violet-100)',
+                          borderBottom: CMP_HAIRLINE,
+                          borderRight: idx === 2 ? CMP_GROUP_LINE : CMP_HAIRLINE,
+                          boxShadow: plan.id === lastPinned ? PIN_EDGE_SHADOW : undefined,
+                          verticalAlign: 'bottom'
                         }}>
-                                  <div style={{
-                            fontSize: '12px',
-                            fontWeight: 500,
-                            color: 'var(--color-blue-700)',
-                            letterSpacing: '0.02em',
-                            marginBottom: '2px',
-                            fontFamily: 'Geist, ui-sans-serif, system-ui, sans-serif'
-                          }}>Convert</div>
+                                  <button type="button" className="cmp-pin" onClick={() => togglePin(plan.id)} disabled={noRoom} aria-pressed={isPinned} aria-label={`${isPinned ? 'Unpin' : 'Pin'} Convert ${plan.name}`} title={noRoom ? 'Widen the window to pin another column' : `${isPinned ? 'Unpin' : 'Pin'} Convert ${plan.name}`}>
+                                    <PushPin weight={isPinned ? 'fill' : 'regular'} style={{ width: '16px', height: '16px' }} />
+                                  </button>
+                                  <div style={{ ...CMP_HEAD_LABEL, color: 'var(--color-violet-800)', marginBottom: '2px' }}>Convert</div>
                                   <div style={{
                             fontSize: '16px',
                             fontWeight: 600,
                             color: 'var(--color-ink-900)',
-                            letterSpacing: '-0.3px',
-                            fontFamily: 'Geist, ui-sans-serif, system-ui, sans-serif'
+                            letterSpacing: '-0.3px'
                           }}>{plan.name}</div>
-                                </th>)}
+                                </th>;
+                        })}
                               {selectedCompetitors.map(compId => {
                           const comp = COMPETITORS.find(c => c.id === compId);
                           if (!comp) return null;
-                          return comp.plans.map(plan => <th key={`${compId}-${plan.id}`} className="sticky top-0 p-2 text-center border-b border-l border-ink-300 z-[60]" style={{
+                          return comp.plans.map((plan, planIdx) => <th key={`${compId}-${plan.id}`} className="sticky top-0 p-2 text-center z-[60]" style={{
                             width: PLAN_COL_W,
                             minWidth: PLAN_COL_W,
                             maxWidth: PLAN_COL_W,
-                            backgroundClip: 'padding-box',
-                            backgroundColor: '#ffffff',
+                            backgroundColor: 'var(--color-cream)',
+                            borderBottom: CMP_HAIRLINE,
+                            borderRight: planIdx === comp.plans.length - 1 ? CMP_GROUP_LINE : CMP_HAIRLINE,
                             verticalAlign: 'bottom'
                           }}>
-                                    <div style={{
-                              fontSize: '12px',
-                              fontWeight: 500,
-                              color: 'var(--color-ink-600)',
-                              letterSpacing: '0.02em',
-                              marginBottom: '2px',
-                              fontFamily: 'Geist, ui-sans-serif, system-ui, sans-serif'
-                            }}><CompetitorName comp={comp} noteSize="11px" /></div>
+                                    <div style={{ ...CMP_HEAD_LABEL, color: 'var(--color-ink-600)', marginBottom: '2px' }}><CompetitorName comp={comp} noteSize="12px" /></div>
                                     <div style={{
                               fontSize: '16px',
-                              fontWeight: 500,
+                              fontWeight: 600,
                               color: 'var(--color-ink-900)',
-                              letterSpacing: '-0.3px',
-                              fontFamily: 'Geist, ui-sans-serif, system-ui, sans-serif'
+                              letterSpacing: '-0.3px'
                             }}>{plan.name || '\u00A0'}</div>
                                   </th>);
                         })}
                             </tr>
                           </thead>
                           <tbody>
-                            {filteredAttributes.map((attr, idx) => <tr key={attr.attribute} className="group transition-colors" style={{
-                        backgroundColor: idx % 2 === 0 ? '#ffffff' : 'var(--color-cream)'
-                      }}>
-                                <td className="sticky left-0 z-30 px-3 py-2.5 border-r border-b border-ink-300 text-[14px] font-semibold text-foreground" style={{
+                            {tableRows.map(attr => <tr key={attr.attribute}>
+                                <td className="cmp-td sticky left-0 z-30 px-3 py-2.5 text-[14px] font-semibold text-foreground" style={{
                           width: ATTR_COL_W,
                           minWidth: ATTR_COL_W,
                           maxWidth: ATTR_COL_W,
-                          boxShadow: '2px 0 4px rgba(0,0,0,0.06)',
-                          backgroundClip: 'padding-box',
-                          backgroundColor: idx % 2 === 0 ? '#ffffff' : 'var(--color-cream)',
-                          isolation: 'isolate'
+                          borderBottom: CMP_HAIRLINE,
+                          borderRight: CMP_HAIRLINE,
+                          boxShadow: PIN_EDGE_SHADOW
                         }}>
                                   <div className="flex items-start gap-1">
                                     <span className="leading-snug">{attr.attribute}</span>
                                     {attr.tooltip && <div className="mt-0.5 flex-shrink-0"><InlineTooltip content={attr.tooltip} /></div>}
                                   </div>
                                 </td>
-                                {CONVERT_PLANS.map((plan, planIdx) => <td key={plan.id} className={cn('sticky px-2 py-2.5 text-center z-20 border-b border-b-ink-300', planIdx < 2 ? 'border-r border-r-blue-100' : 'border-r border-r-ink-300')} style={{
+                                {CONVERT_PLANS.map((plan, planIdx) => <td key={plan.id} className={cn('cmp-td cmp-td--convert px-2 py-2.5 text-center', pinnedConvert.includes(plan.id) && 'sticky z-20')} style={{
                           width: PLAN_COL_W,
                           minWidth: PLAN_COL_W,
                           maxWidth: PLAN_COL_W,
-                          left: `${ATTR_COL_W + planIdx * PLAN_COL_W}px`,
-                          backgroundClip: 'padding-box',
-                          backgroundColor: 'var(--color-blue-50)',
-                          isolation: 'isolate',
-                          boxShadow: planIdx === 2 ? '2px 0 4px rgba(0,0,0,0.06)' : undefined
+                          left: pinnedConvert.includes(plan.id) ? pinLeft(plan.id) : undefined,
+                          borderBottom: CMP_HAIRLINE,
+                          borderRight: planIdx === 2 ? CMP_GROUP_LINE : CMP_HAIRLINE,
+                          boxShadow: plan.id === lastPinned ? PIN_EDGE_SHADOW : undefined
                         }}>
                                     <ValueCell value={attr.values[plan.id] ?? 'Not disclosed'} isConvertCol={true} />
                                   </td>)}
                                 {selectedCompetitors.map(compId => {
                           const comp = COMPETITORS.find(c => c.id === compId);
                           if (!comp) return null;
-                          return comp.plans.map((plan, planIdx) => <td key={`${compId}-${plan.id}`} className="px-2 py-2.5 text-center border-b border-ink-300" style={{
+                          return comp.plans.map((plan, planIdx) => <td key={`${compId}-${plan.id}`} className="cmp-td px-2 py-2.5 text-center" style={{
                             width: PLAN_COL_W,
                             minWidth: PLAN_COL_W,
                             maxWidth: PLAN_COL_W,
-                            backgroundColor: idx % 2 === 0 ? '#ffffff' : 'var(--color-cream)',
-                            borderLeft: planIdx === 0 ? '1px solid var(--color-ink-300)' : '1px solid var(--color-ink-200)'
+                            borderBottom: CMP_HAIRLINE,
+                            borderRight: planIdx === comp.plans.length - 1 ? CMP_GROUP_LINE : CMP_HAIRLINE
                           }}>
                                       <ValueCell value={attr.values[plan.id] ?? 'Unknown'} isConvertCol={false} />
                                     </td>);
@@ -4681,12 +4763,24 @@ export const ConvertComparisonFramework = () => {
                           </tbody>
                         </table>
                       </div>
+                        {/* Edge fades: more columns to the right / more rows below. Offset by the scrollbar so it stays visible. */}
+                        <div aria-hidden style={{ position: 'absolute', left: 0, right: scrollCues.barY, bottom: scrollCues.barX, height: '56px', background: 'linear-gradient(rgba(255,255,255,0), var(--color-ink-100) 85%)', pointerEvents: 'none', opacity: scrollCues.bottom ? 1 : 0, transition: 'opacity .2s', zIndex: 80 }} />
+                        <div aria-hidden style={{ position: 'absolute', top: 0, right: scrollCues.barY, bottom: scrollCues.barX, width: '56px', background: 'linear-gradient(90deg, rgba(255,255,255,0), var(--color-ink-100) 85%)', pointerEvents: 'none', opacity: scrollCues.right ? 1 : 0, transition: 'opacity .2s', zIndex: 80 }} />
+                      </div>
                       {/* Footer */}
-                      <div className="px-3 py-2 flex items-center justify-center flex-shrink-0" style={{
+                      <div className="px-3 py-2 flex items-center justify-between gap-4 flex-shrink-0" style={{
                   borderTop: '1px solid var(--color-ink-300)',
                   backgroundColor: '#ffffff'
                 }}>
+                        {/* Value key: the muted italic answers, each with its meaning on hover */}
+                        <div className="flex items-center flex-wrap gap-x-4 gap-y-1">
+                          {VALUE_KEY.map(k => <span key={k.term} className="inline-flex items-center gap-1 text-[12px] italic text-ink-600">
+                              {k.term}
+                              <InlineTooltip content={k.meaning} />
+                            </span>)}
+                        </div>
                         <span style={{
+                    flexShrink: 0,
                     fontSize: '12px',
                     color: 'var(--color-ink-600)',
                     textTransform: 'uppercase',
