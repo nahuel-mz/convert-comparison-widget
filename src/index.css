@@ -17,6 +17,7 @@
   --color-violet-100: #F5F0FF;
   --color-violet-200: #C4B5FD;
   --color-violet-700: #6D28D9;
+  --color-violet-800: #5B21B6;
   --color-orange-50: #FFF4ED;
   --color-orange-200: #FED7AA;
   --color-orange-700: #C2410C;
@@ -28,6 +29,7 @@
   --color-ink-400: #D0D7E1;  /* default border */
   --color-ink-300: #E7EBF1;  /* subtle border */
   --color-ink-200: #F4F6F9;  /* subtle navy tint */
+  --color-ink-100: #FFFFFF;  /* surface */
   --color-cream: #FAFAF7;
   --color-cream-hover: #F5F4EE;
   --color-border-cream: #E7E3D9;
@@ -284,3 +286,30 @@ img.broken-image-fallback {
   .btn-primary:active:not(:disabled),
   .btn-secondary:active:not(:disabled) { transform: none; opacity: 0.85; }
 }
+
+/* ── Comparison table toolbar: .pt-ptabs pill tabs, verbatim from convert-lps kameleoon-alternative
+   (split-url / price-testing), with web tokens resolved to this file's names. Placement differs: a
+   toolbar row above the table, left-aligned, no top margin, and a tab row that scrolls sideways
+   instead of wrapping inside the pill. ── */
+.pt-ptabs { display:flex; width:fit-content; max-width:100%; flex-wrap:wrap; justify-content:center; gap:4px; padding:4px; margin:40px auto 0; background:var(--color-cream-hover); border:1px solid var(--color-border-cream); border-radius:999px; }
+.pt-ptab { padding:10px 18px; border:0; background:transparent; border-radius:999px; font:inherit; font-size:15px; font-weight:500; line-height:1.4; color:var(--color-ink-800); cursor:pointer; white-space:nowrap; transition:background .15s ease, color .15s ease, box-shadow .15s ease; }
+.pt-ptab:hover:not(.is-active) { color:var(--color-ink-900); background:rgba(42,52,66,0.04); }
+.pt-ptab.is-active { background:#fff; color:var(--color-ink-900); box-shadow:0 2px 6px rgba(15,23,42,0.10); }
+.pt-ptab:focus-visible { outline:2px solid var(--color-blue-600); outline-offset:2px; }
+.cmp-toolbar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 12px; padding:8px; border-bottom:1px solid var(--color-ink-300); background:var(--color-ink-100); flex-shrink:0; }
+.cmp-toolbar .pt-ptabs { margin:0; flex-wrap:nowrap; justify-content:flex-start; overflow-x:auto; scrollbar-width:none; }
+.cmp-toolbar .pt-ptabs::-webkit-scrollbar { display:none; }
+
+/* ── Table cells: .pt-cmp surfaces in CSS (not inline) so the row hover can layer over them.
+   Hover tint = the .pt-ptab hover value. ── */
+.cmp-table tbody td.cmp-td { background:var(--color-ink-100); }
+.cmp-table tbody td.cmp-td--convert { background:linear-gradient(rgba(124,58,237,0.045), rgba(124,58,237,0.045)), var(--color-ink-100); }
+.cmp-table tbody tr:hover td.cmp-td { background-image:linear-gradient(rgba(42,52,66,0.04), rgba(42,52,66,0.04)); }
+.cmp-table tbody tr:hover td.cmp-td--convert { background-image:linear-gradient(rgba(42,52,66,0.04), rgba(42,52,66,0.04)), linear-gradient(rgba(124,58,237,0.045), rgba(124,58,237,0.045)); }
+
+/* ── Convert column pin ── */
+.cmp-pin { position:absolute; top:6px; right:6px; width:28px; height:28px; display:grid; place-items:center; border:0; border-radius:999px; background:transparent; color:var(--color-violet-700); cursor:pointer; transition:background .15s ease; }
+.cmp-pin:hover:not(:disabled) { background:rgba(42,52,66,0.04); }
+.cmp-pin:focus-visible { outline:2px solid var(--color-blue-600); outline-offset:1px; }
+.cmp-pin:disabled { color:var(--color-ink-500); cursor:not-allowed; }
+.cmp-pin[aria-pressed="false"]:not(:disabled) { color:var(--color-ink-600); }
