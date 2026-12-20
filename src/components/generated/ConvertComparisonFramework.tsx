@@ -543,7 +543,7 @@ const MobileComparisonView = ({
           </div>}
       </div>
       <div className="px-3 py-2 flex items-center justify-center flex-shrink-0" style={{ borderTop: '1px solid var(--color-ink-300)', backgroundColor: '#ffffff' }}>
-        <span style={{ fontSize: '12px', color: 'var(--color-ink-600)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>© {new Date().getFullYear()} <a href="https://www.convert.com/" className="text-blue-600 hover:underline font-medium">Convert</a></span>
+        <span style={{ fontSize: '12px', color: 'var(--color-ink-600)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>© {new Date().getFullYear()} <a href="https://www.convert.com/" target="_blank" rel="noopener" className="text-blue-600 hover:underline font-medium">Convert</a></span>
       </div>
     </div>;
 };
@@ -755,7 +755,9 @@ export const ConvertComparisonFramework = () => {
             minHeight: '100vh'
           }}>
                 <div>
-                  <img src="/logo.svg" alt="Convert" className="block mb-6" style={{ height: '28px', width: 'auto' }} />
+                  <a href="https://www.convert.com/" target="_blank" rel="noopener" className="block w-fit mb-6">
+                    <img src="/logo.svg" alt="Convert" className="block" style={{ height: '28px', width: 'auto' }} />
+                  </a>
                   <h1 style={{
                 fontSize: 'clamp(28px, 3.2vw, 40px)',
                 fontWeight: 600,
@@ -1329,7 +1331,7 @@ export const ConvertComparisonFramework = () => {
                     color: 'var(--color-ink-600)',
                     textTransform: 'uppercase',
                     letterSpacing: '0.06em'
-                  }}>© {new Date().getFullYear()} <a href="https://www.convert.com/" className="text-blue-600 hover:underline font-medium">Convert</a></span>
+                  }}>© {new Date().getFullYear()} <a href="https://www.convert.com/" target="_blank" rel="noopener" className="text-blue-600 hover:underline font-medium">Convert</a></span>
                       </div>
                     </div>
                   </>}
