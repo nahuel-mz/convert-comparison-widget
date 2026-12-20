@@ -98,16 +98,6 @@ const InlineTooltip = ({
       </div>, document.body)}
     </span>;
 };
-// Value key (table footer). The terms are the sheet's own values; what each one means needs copy
-// from Victoria / Trina. Only terms that occur in the data are listed.
-const VALUE_KEY = [
-  { term: 'Unknown', meaning: '[COPY NEEDED: what "Unknown" means]' },
-  { term: 'Not specified', meaning: '[COPY NEEDED: what "Not specified" means]' },
-  { term: 'Not publicly listed', meaning: '[COPY NEEDED: what "Not publicly listed" means]' },
-  { term: 'Not publicly stated', meaning: '[COPY NEEDED: what "Not publicly stated" means]' },
-  { term: 'Not disclosed', meaning: '[COPY NEEDED: what "Not disclosed" means]' },
-  { term: 'Not available', meaning: '[COPY NEEDED: what "Not available" means]' }
-].filter(k => COMPARISON_DATA.some(d => Object.values(d.values).some(v => parseValueTooltip(v).primaryValue === k.term)));
 const ValueCell = ({
   value,
   isConvertCol = false
@@ -1330,19 +1320,11 @@ export const ConvertComparisonFramework = () => {
                         <div aria-hidden style={{ position: 'absolute', top: 0, right: scrollCues.barY, bottom: scrollCues.barX, width: '56px', background: 'linear-gradient(90deg, rgba(255,255,255,0), var(--color-ink-100) 85%)', pointerEvents: 'none', opacity: scrollCues.right ? 1 : 0, transition: 'opacity .2s', zIndex: 80 }} />
                       </div>
                       {/* Footer */}
-                      <div className="px-3 py-2 flex items-center justify-between gap-4 flex-shrink-0" style={{
+                      <div className="px-3 py-2 flex items-center justify-center flex-shrink-0" style={{
                   borderTop: '1px solid var(--color-ink-300)',
                   backgroundColor: '#ffffff'
                 }}>
-                        {/* Value key: the muted italic answers, each with its meaning on hover */}
-                        <div className="flex items-center flex-wrap gap-x-4 gap-y-1">
-                          {VALUE_KEY.map(k => <span key={k.term} className="inline-flex items-center gap-1 text-[12px] italic text-ink-600">
-                              {k.term}
-                              <InlineTooltip content={k.meaning} />
-                            </span>)}
-                        </div>
                         <span style={{
-                    flexShrink: 0,
                     fontSize: '12px',
                     color: 'var(--color-ink-600)',
                     textTransform: 'uppercase',
