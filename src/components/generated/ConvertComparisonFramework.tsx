@@ -543,7 +543,7 @@ const MobileComparisonView = ({
           </div>}
       </div>
       <div className="px-3 py-2 flex items-center justify-center flex-shrink-0" style={{ borderTop: '1px solid var(--color-ink-300)', backgroundColor: '#ffffff' }}>
-        <span style={{ fontSize: '12px', color: 'var(--color-ink-600)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>© {new Date().getFullYear()} Convert</span>
+        <span style={{ fontSize: '12px', color: 'var(--color-ink-600)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>© {new Date().getFullYear()} <a href="https://www.convert.com/" className="text-blue-600 hover:underline font-medium">Convert</a></span>
       </div>
     </div>;
 };
@@ -1329,7 +1329,7 @@ export const ConvertComparisonFramework = () => {
                     color: 'var(--color-ink-600)',
                     textTransform: 'uppercase',
                     letterSpacing: '0.06em'
-                  }}>© {new Date().getFullYear()} Convert</span>
+                  }}>© {new Date().getFullYear()} <a href="https://www.convert.com/" className="text-blue-600 hover:underline font-medium">Convert</a></span>
                       </div>
                     </div>
                   </>}
